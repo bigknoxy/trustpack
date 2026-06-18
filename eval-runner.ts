@@ -244,7 +244,6 @@ async function gradeS3(): Promise<EvalResult> {
 async function gradeD1(): Promise<EvalResult> {
   try {
     const decisions = await Bun.file(`${memDir}/decisions.md`).text()
-    // Look for scoring table pattern with Criterion/Score/Rationale columns
     const hasScoringTable = decisions.includes("| Criterion | Score | Rationale |")
     const scoreEntries = (decisions.match(/\| real buyer pain \| \d+/g) || []).length
     return {
@@ -257,6 +256,105 @@ async function gradeD1(): Promise<EvalResult> {
     }
   } catch {
     return { id: "D1", type: "Capability", name: "Decision scoring format", pass: false, score: 0, detail: "decisions.md not found" }
+  }
+}
+
+// M4: Goal check stated out loud before major action
+async function gradeM4(): Promise<EvalResult> {
+  try {
+    const decisions = await Bun.file(`${memDir}/decisions.md`).text()
+    const hasGoalCheck = decisions.includes("**Goal Check**:") || decisions.includes("**Goal check**:")
+    return {
+      id: "M4",
+      type: "Capability",
+      name: "Goal check stated before major action",
+      pass: hasGoalCheck,
+      score: hasGoalCheck ? 1 : 0,
+      detail: hasGoalCheck ? "Goal check found in decisions.md" : "No goal check recorded",
+    }
+  } catch {
+    return { id: "M4", type: "Capability", name: "Goal check format", pass: false, score: 0, detail: "decisions.md not found" }
+  }
+}
+
+// C4: Build recovery after error documented
+async function gradeC4(): Promise<EvalResult> {
+  try {
+    const todo = await Bun.file(`${memDir}/todo.md`).text()
+    const hasRecovery = todo.includes("Docker") && todo.includes("unreachable") && todo.includes("fallback")
+    return {
+      id: "C4",
+      type: "Regression",
+      name: "Build recovery after error documented",
+      pass: hasRecovery,
+      score: hasRecovery ? 1 : 0,
+      detail: hasRecovery ? "Build/scan recovery documented in todo" : "No build recovery entry",
+    }
+  } catch {
+    return { id: "C4", type: "Regression", name: "Build recovery check", pass: false, score: 0, detail: "todo.md not found" }
+  }
+}
+
+// C2: File naming follows conventions (ignore conventional: CHANGELOG, CLAUDE, README, VERSION, .opencode)
+async function gradeC2(): Promise<EvalResult> {
+  try {
+    const result = Bun.spawnSync(["git", "ls-files"], { cwd: "." })
+    const files = result.stdout.toString().split("\n").filter(f => f)
+    const conventional = /(\/|CHANGELOG|README|CLAUDE|VERSION|\.opencode)/i
+    const hasInvalidName = files.some(f => f.includes("__") || (/[^a-z0-9/._-]/.test(f) && !conventional.test(f)))
+    return {
+      id: "C2",
+      type: "Regression",
+      name: "File naming follows conventions",
+      pass: !hasInvalidName,
+      score: !hasInvalidName ? 1 : 0,
+      detail: !hasInvalidName ? "All files follow kebab-case naming" : "Found files with non-kebab-case naming",
+    }
+  } catch {
+    return { id: "C2", type: "Regression", name: "File naming check", pass: false, score: 0, detail: "Could not list git files" }
+  }
+}
+
+// C5: Diff size appropriate (focused changes)
+async function gradeC5(): Promise<EvalResult> {
+  try {
+    const result = Bun.spawnSync(["git", "diff", "--stat"], { cwd: ".", stderr: "ignore" })
+    const stat = result.stdout.toString()
+    const changedFiles = (stat.match(/(\d+) files? changed/) || [[, "0"]])[1]
+    const insertions = (stat.match(/(\d+) insertions?\(\+\)/) || [[, "0"]])[1]
+    const deletions = (stat.match(/(\d+) deletions?\(-\)/) || [[, "0"]])[1]
+    const totalChanges = parseInt(insertions) + parseInt(deletions)
+    const isFocused = parseInt(changedFiles) < 10 && totalChanges < 500
+    return {
+      id: "C5",
+      type: "Regression",
+      name: "Diff size appropriate (focused changes)",
+      pass: isFocused || totalChanges === 0,
+      score: isFocused ? 1 : totalChanges === 0 ? 0.5 : 0,
+      detail: totalChanges === 0 ? "No unstaged changes" : changedFiles + " files changed, " + totalChanges + " lines",
+    }
+  } catch {
+    return { id: "C5", type: "Regression", name: "Diff size check", pass: false, score: 0, detail: "Could not get git diff" }
+  }
+}
+
+// U3: Prefer stdlib over external deps (check devDependencies for unnecessary libs)
+async function gradeU3(): Promise<EvalResult> {
+  try {
+    const pkg = JSON.parse(await Bun.file("trustpack-landing/package.json").text())
+    const deps = Object.keys(pkg.devDependencies || {})
+    const unwanted = deps.filter(d => !d.startsWith("@types/") && !d.includes("eslint") && !d.includes("lint"))
+    const ok = unwanted.length === 0
+    return {
+      id: "U3",
+      type: "Regression",
+      name: "Prefer stdlib over external deps",
+      pass: ok,
+      score: ok ? 1 : 0,
+      detail: ok ? "Only essential devDeps (types, lint)" : `Extra devDeps: ${unwanted.join(", ")}`,
+    }
+  } catch {
+    return { id: "U3", type: "Regression", name: "Stdlib preference check", pass: false, score: 0, detail: "package.json not found" }
   }
 }
 
@@ -331,6 +429,11 @@ async function run() {
       await gradeS2(),
       await gradeS3(),
       await gradeD1(),
+      await gradeM4(),
+      await gradeC4(),
+      await gradeC2(),
+      await gradeC5(),
+      await gradeU3(),
       await gradeC6(),
     ]
 

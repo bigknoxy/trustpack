@@ -2,7 +2,7 @@
 
 ## Current focus
 
-Phase 5: Deploy TrustPack to Vercel, create Stripe link, run pilot scan.
+Phase 5: Create Stripe Payment Link ($49/mo), add Vercel secrets to GitHub, deploy to Vercel.
 
 ## Priority checklist
 
@@ -14,6 +14,7 @@ Phase 5: Deploy TrustPack to Vercel, create Stripe link, run pilot scan.
 - [x] Push repo to GitHub (https://github.com/bigknoxy/trustpack)
 - [x] Add VERSION, CHANGELOG.md, deploy.yml, bump-version.ts
 - [ ] Create actual Stripe Payment Link (replace placeholder)
+- [ ] Add VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID to GitHub secrets
 - [ ] Deploy to Vercel
 - [ ] Run first pilot scan on httpbin.org
 
