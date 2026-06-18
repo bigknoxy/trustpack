@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+.bun/
+
+# Build
+.next/
+dist/
+out/
+
+# Env
+.env*
+.env.local
+.env.*.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+
+# Vercel
+.vercel

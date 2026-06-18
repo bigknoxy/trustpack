@@ -1,0 +1,121 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+      branch:
+        description: "Branch to deploy"
+        required: true
+        default: "main"
+
+env:
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.resolve.outputs.environment }}
+      bump_type: ${{ steps.resolve.outputs.bump_type }}
+      ref: ${{ steps.resolve.outputs.ref }}
+
+    steps:
+      - id: resolve
+        run: |
+          ENV="staging"
+          BUMP="patch"
+          REF="${{ github.ref }}"
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ENV="${{ inputs.environment }}"
+            REF="refs/heads/${{ inputs.branch }}"
+            echo "Manual: ${{ inputs.environment }} from ${{ inputs.branch }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            ENV="production"
+            BUMP="none"
+            echo "Tag push: production"
+          elif [[ "${{ github.ref }}" == refs/heads/main ]]; then
+            ENV="staging"
+            BUMP="patch"
+            echo "Push to main: staging"
+          fi
+
+          echo "environment=$ENV" >> "$GITHUB_OUTPUT"
+          echo "bump_type=$BUMP" >> "$GITHUB_OUTPUT"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
+  version:
+    needs: [resolve]
+    if: needs.resolve.outputs.bump_type != 'none'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - run: bun install
+      - run: bun run scripts/bump-version.ts ${{ needs.resolve.outputs.bump_type }}
+      - name: Push
+        run: git push origin --follow-tags
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  deploy:
+    needs: [resolve]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.ref }}
+          fetch-depth: 1
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - run: bun install
+
+      - name: Install Vercel
+        run: bun add -g vercel
+
+      - name: Pull env
+        run: vercel pull --yes --token=$VERCEL_TOKEN --scope=$VERCEL_ORG_ID --environment=${{ needs.resolve.outputs.environment }}
+
+      - name: Build
+        run: vercel build --token=$VERCEL_TOKEN --scope=$VERCEL_ORG_ID
+
+      - name: Deploy
+        id: deploy
+        run: |
+          ARGS="--prebuilt --token=$VERCEL_TOKEN --scope=$VERCEL_ORG_ID"
+          if [[ "${{ needs.resolve.outputs.environment }}" == "production" ]]; then
+            ARGS="$ARGS --prod"
+          fi
+          URL=$(vercel deploy $ARGS)
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        run: |
+          echo "## Deployed to ${{ needs.resolve.outputs.environment }}" >> $GITHUB_STEP_SUMMARY
+          echo "${{ steps.deploy.outputs.url }}" >> $GITHUB_STEP_SUMMARY
