@@ -320,11 +320,12 @@ async function gradeC5(): Promise<EvalResult> {
   try {
     const result = Bun.spawnSync(["git", "diff", "--stat"], { cwd: ".", stderr: "ignore" })
     const stat = result.stdout.toString()
-    const changedFiles = (stat.match(/(\d+) files? changed/) || [[, "0"]])[1]
-    const insertions = (stat.match(/(\d+) insertions?\(\+\)/) || [[, "0"]])[1]
-    const deletions = (stat.match(/(\d+) deletions?\(-\)/) || [[, "0"]])[1]
-    const totalChanges = parseInt(insertions) + parseInt(deletions)
-    const isFocused = parseInt(changedFiles) < 10 && totalChanges < 500
+    const count = (re: RegExp) => parseInt(stat.match(re)?.[1] ?? "0", 10)
+    const changedFiles = count(/(\d+) files? changed/)
+    const insertions = count(/(\d+) insertions?\(\+\)/)
+    const deletions = count(/(\d+) deletions?\(-\)/)
+    const totalChanges = insertions + deletions
+    const isFocused = changedFiles < 10 && totalChanges < 500
     return {
       id: "C5",
       type: "Regression",
