@@ -18,4 +18,5 @@ out/
 *.swp
 
 # OS
-.DS_Storenext-env.d.ts
+.DS_Store
+next-env.d.ts
